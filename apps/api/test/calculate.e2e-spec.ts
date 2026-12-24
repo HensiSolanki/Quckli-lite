@@ -95,7 +95,9 @@ describe('Calculate and lenders (e2e)', () => {
   });
 
   it('GET /lenders returns the seeded lender rules as numbers', async () => {
-    const response = await request(app.getHttpServer()).get('/lenders').expect(200);
+    const response = await request(app.getHttpServer())
+      .get('/lenders')
+      .expect(200);
 
     expect(response.body).toEqual(
       expect.arrayContaining([
@@ -106,8 +108,16 @@ describe('Calculate and lenders (e2e)', () => {
           rentalShare: 0.8,
           maxDti: 6,
         }),
-        expect.objectContaining({ name: 'Lender B', interestRate: 5.89, maxDti: 7 }),
-        expect.objectContaining({ name: 'Lender C', interestRate: 6.29, maxDti: 6 }),
+        expect.objectContaining({
+          name: 'Lender B',
+          interestRate: 5.89,
+          maxDti: 7,
+        }),
+        expect.objectContaining({
+          name: 'Lender C',
+          interestRate: 6.29,
+          maxDti: 6,
+        }),
       ]),
     );
   });
@@ -119,11 +129,9 @@ describe('Calculate and lenders (e2e)', () => {
       .expect(200);
 
     expect(response.body.results).toHaveLength(3);
-    expect(response.body.results.map((row: { lender: string }) => row.lender)).toEqual([
-      'Lender A',
-      'Lender B',
-      'Lender C',
-    ]);
+    expect(
+      response.body.results.map((row: { lender: string }) => row.lender),
+    ).toEqual(['Lender A', 'Lender B', 'Lender C']);
     expect(response.body.results[0]).toEqual(
       expect.objectContaining({
         lender: 'Lender A',
@@ -165,16 +173,47 @@ describe('Calculate and lenders (e2e)', () => {
 
     expect(
       response.body.results.map(
-        (row: { maxBorrowing: number; limitApplied: string; monthlyRepayment: number }) => [
-          row.maxBorrowing,
-          row.limitApplied,
-          row.monthlyRepayment,
-        ],
+        (row: {
+          maxBorrowing: number;
+          limitApplied: string;
+          monthlyRepayment: number;
+        }) => [row.maxBorrowing, row.limitApplied, row.monthlyRepayment],
       ),
     ).toEqual([
       [935000, 'DTI', 5660.01],
       [926000, 'SERVICING', 5486.52],
       [935000, 'DTI', 5781.3],
     ]);
+  });
+
+  it('allows the configured web origin to call POST /calculate', async () => {
+    const origin = 'http://localhost:3001';
+
+    const preflight = await request(app.getHttpServer())
+      .options('/calculate')
+      .set('Origin', origin)
+      .set('Access-Control-Request-Method', 'POST')
+      .set('Access-Control-Request-Headers', 'Content-Type')
+      .expect(204);
+
+    expect(preflight.headers['access-control-allow-origin']).toBe(origin);
+
+    const response = await request(app.getHttpServer())
+      .post('/calculate')
+      .set('Origin', origin)
+      .send(validInput)
+      .expect(200);
+
+    expect(response.headers['access-control-allow-origin']).toBe(origin);
+  });
+
+  it('does not allow an unknown origin', async () => {
+    const response = await request(app.getHttpServer())
+      .post('/calculate')
+      .set('Origin', 'http://evil.example')
+      .send(validInput)
+      .expect(200);
+
+    expect(response.headers['access-control-allow-origin']).toBeUndefined();
   });
 });
