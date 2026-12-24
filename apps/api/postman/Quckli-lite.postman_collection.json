@@ -488,6 +488,65 @@
           }
         }
       ]
+    },
+    {
+      "name": "Chat",
+      "item": [
+        {
+          "name": "POST /chat — Case 1 question",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"inputs\": {\n    \"applicantType\": \"single\",\n    \"dependants\": 0,\n    \"netMonthlyIncome\": 7500,\n    \"grossAnnualIncome\": 130000,\n    \"monthlyRentalIncome\": 0,\n    \"declaredMonthlyExpenses\": 2200,\n    \"monthlyLoanRepayments\": 0,\n    \"loanBalances\": 0,\n    \"creditCardLimits\": 10000,\n    \"loanTermYears\": 30\n  },\n  \"messages\": [\n    {\n      \"role\": \"user\",\n      \"content\": \"Why can this client borrow more from Lender C?\"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/chat",
+              "host": ["{{baseUrl}}"],
+              "path": ["chat"]
+            },
+            "description": "Needs GROQ_API_KEY and GROQ_MODEL on the API. Expects 200 with reply and toolResults. Without a key, expects 503."
+          }
+        },
+        {
+          "name": "POST /chat — invalid inputs",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"inputs\": {\n    \"applicantType\": \"single\",\n    \"dependants\": 0,\n    \"netMonthlyIncome\": 7500,\n    \"grossAnnualIncome\": 130000,\n    \"monthlyRentalIncome\": 0,\n    \"declaredMonthlyExpenses\": 2200,\n    \"monthlyLoanRepayments\": 0,\n    \"loanBalances\": 0,\n    \"creditCardLimits\": 10000,\n    \"loanTermYears\": 0\n  },\n  \"messages\": [\n    {\n      \"role\": \"user\",\n      \"content\": \"Why Lender C?\"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/chat",
+              "host": ["{{baseUrl}}"],
+              "path": ["chat"]
+            },
+            "description": "Expects 400. Message should mention loanTermYears."
+          }
+        }
+      ]
     }
   ]
 }

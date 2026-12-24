@@ -1,5 +1,8 @@
 import type {
   CalculateResponse,
+  ChatMessage,
+  ChatResponse,
+  ChatToolResult,
   ClientInput,
   LenderResult,
   Scenario,
@@ -53,6 +56,17 @@ function isClientInput(value: unknown): value is ClientInput {
   );
 }
 
+function isChatToolResult(value: unknown): value is ChatToolResult {
+  if (!value || typeof value !== 'object') return false;
+  const row = value as Record<string, unknown>;
+  return (
+    row.name === 'calculate_borrowing_power' &&
+    isClientInput(row.inputs) &&
+    Array.isArray(row.results) &&
+    row.results.every(isLenderResult)
+  );
+}
+
 function isScenario(value: unknown): value is Scenario {
   if (!value || typeof value !== 'object') return false;
   const row = value as Record<string, unknown>;
@@ -92,7 +106,13 @@ async function requestJson(
   let response: Response;
   try {
     response = await fetch(`${apiUrl}${path}`, init);
-  } catch {
+  } catch (caught) {
+    if (caught instanceof DOMException && caught.name === 'TimeoutError') {
+      throw new ApiError(
+        'The assistant took too long to respond. Try again. The calculator still works.',
+        0,
+      );
+    }
     throw new ApiError(
       'Could not reach the calculator. Check that the API is running.',
       0,
@@ -118,10 +138,25 @@ async function requestJson(
     if (response.status === 404) {
       throw new ApiError(messages[0] ?? 'That scenario was not found.', 404, messages);
     }
+    if (response.status === 429) {
+      throw new ApiError(
+        messages[0] ?? 'Too many assistant requests. Wait a minute and try again.',
+        429,
+        messages,
+      );
+    }
     if (response.status === 503) {
       throw new ApiError(
         messages[0] ?? 'Lender rules are not available right now.',
         503,
+        messages,
+      );
+    }
+    if (response.status === 504) {
+      throw new ApiError(
+        messages[0] ??
+          'The assistant took too long to respond. Try again. The calculator still works.',
+        504,
         messages,
       );
     }
@@ -150,6 +185,30 @@ export async function calculateBorrowing(
   }
 
   return { results };
+}
+
+export async function sendChat(
+  inputs: ClientInput,
+  messages: ChatMessage[],
+): Promise<ChatResponse> {
+  const { body, status } = await requestJson('/chat', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ inputs, messages }),
+    signal: AbortSignal.timeout(35_000),
+  });
+
+  const reply = (body as { reply?: unknown } | null)?.reply;
+  const toolResults = (body as { toolResults?: unknown } | null)?.toolResults;
+  if (
+    typeof reply !== 'string' ||
+    !Array.isArray(toolResults) ||
+    !toolResults.every(isChatToolResult)
+  ) {
+    throw new ApiError('The assistant returned an unexpected response.', status);
+  }
+
+  return { reply, toolResults };
 }
 
 export async function listScenarios(): Promise<Scenario[]> {

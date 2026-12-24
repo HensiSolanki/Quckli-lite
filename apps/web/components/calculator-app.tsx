@@ -22,12 +22,14 @@ import {
   validateScenarioName,
 } from '@/lib/form';
 import type {
+  ClientInput,
   FieldErrors,
   FormField,
   FormValues,
   LenderResult,
   Scenario,
 } from '@/lib/types';
+import { ChatPanel } from './chat-panel';
 import { ClientForm } from './client-form';
 import { LenderResults, type ResultsStatus } from './lender-results';
 import { ScenarioList, type ScenarioListStatus } from './scenario-list';
@@ -54,6 +56,10 @@ export function CalculatorApp() {
   const [nameError, setNameError] = useState<string | undefined>();
   const [status, setStatus] = useState<ResultsStatus>(apiReady ? 'empty' : 'error');
   const [results, setResults] = useState<LenderResult[] | null>(null);
+  const [calculatedInputs, setCalculatedInputs] = useState<ClientInput | null>(
+    null,
+  );
+  const [chatKey, setChatKey] = useState(0);
   const [error, setError] = useState<string | null>(
     apiReady
       ? null
@@ -129,6 +135,8 @@ export function CalculatorApp() {
     setValues(fromClientInput(scenario.inputs));
     setScenarioName(scenario.name);
     setResults(scenario.results);
+    setCalculatedInputs(scenario.inputs);
+    setChatKey((current) => current + 1);
     setStatus('ready');
     setErrors({});
     setTouched({});
@@ -142,6 +150,8 @@ export function CalculatorApp() {
     setValues(DEFAULT_FORM);
     setScenarioName('');
     setResults(null);
+    setCalculatedInputs(null);
+    setChatKey((current) => current + 1);
     setStatus('empty');
     setErrors({});
     setTouched({});
@@ -208,8 +218,11 @@ export function CalculatorApp() {
     setError(null);
 
     try {
-      const response = await calculateBorrowing(toClientInput(values));
+      const inputs = toClientInput(values);
+      const response = await calculateBorrowing(inputs);
       setResults(response.results);
+      setCalculatedInputs(inputs);
+      setChatKey((current) => current + 1);
       setStatus('ready');
     } catch (caught) {
       if (caught instanceof ApiError && applyApiFieldErrors(caught)) {
@@ -284,7 +297,7 @@ export function CalculatorApp() {
   }
 
   return (
-    <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-4 py-6 sm:px-6 lg:grid lg:grid-cols-[18rem_minmax(0,1fr)] lg:items-start lg:gap-8 lg:py-10">
+    <div className="mx-auto flex w-full max-w-7xl flex-col gap-6 px-4 py-6 sm:px-6 lg:grid lg:grid-cols-[18rem_minmax(0,1fr)] lg:items-start lg:gap-8 lg:py-10">
       <ScenarioList
         status={listStatus}
         scenarios={scenarios}
@@ -322,12 +335,21 @@ export function CalculatorApp() {
           onSave={() => void save(false)}
           onSaveAsNew={() => void save(true)}
         />
-        <LenderResults
-          status={status}
-          results={results}
-          error={error}
-          onRetry={apiReady ? submit : undefined}
-        />
+        <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_22rem] xl:items-start">
+          <LenderResults
+            status={status}
+            results={results}
+            error={error}
+            onRetry={apiReady ? submit : undefined}
+          />
+          <ChatPanel
+            key={chatKey}
+            inputs={calculatedInputs}
+            results={results}
+            enabled={status === 'ready' && Boolean(calculatedInputs)}
+            disabled={busy}
+          />
+        </div>
       </div>
     </div>
   );

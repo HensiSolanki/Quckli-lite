@@ -31,6 +31,22 @@ export interface CalculateResponse {
   results: LenderResult[];
 }
 
+export interface ChatMessage {
+  role: 'user' | 'assistant';
+  content: string;
+}
+
+export interface ChatToolResult {
+  name: 'calculate_borrowing_power';
+  inputs: ClientInput;
+  results: LenderResult[];
+}
+
+export interface ChatResponse {
+  reply: string;
+  toolResults: ChatToolResult[];
+}
+
 /** Saved scenario from GET/POST/PATCH /scenarios. Results are stored by the API. */
 export interface Scenario {
   id: string;

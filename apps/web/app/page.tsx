@@ -4,7 +4,7 @@ export default function Home() {
   return (
     <main className="flex flex-1 flex-col">
       <header className="border-b border-slate-200 bg-white">
-        <div className="mx-auto flex w-full max-w-6xl flex-col gap-1 px-4 py-5 sm:px-6">
+        <div className="mx-auto flex w-full max-w-7xl flex-col gap-1 px-4 py-5 sm:px-6">
           <p className="text-xs font-semibold uppercase tracking-[0.16em] text-teal-800">
             Quckli-lite
           </p>
