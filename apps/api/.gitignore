@@ -1,7 +1,10 @@
 
 # NestJS Observe key pair
-node_modules
+node_modules/
 .env*
+!.env.example
+src/generated
+*.tsbuildinfo
 dist
 .next
 .env
@@ -15,3 +18,4 @@ dist
 .env.test.local.backup.3
 .env.test.local.backup.4
 .env.test.local.backup.5
+.neon
