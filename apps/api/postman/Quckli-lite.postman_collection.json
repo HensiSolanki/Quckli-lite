@@ -9,6 +9,10 @@
     {
       "key": "baseUrl",
       "value": "http://localhost:3000"
+    },
+    {
+      "key": "scenarioId",
+      "value": ""
     }
   ],
   "item": [
@@ -216,6 +220,271 @@
               "path": ["calculate"]
             },
             "description": "Expects 400. loanTermYears must be between 1 and 40."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Scenarios",
+      "item": [
+        {
+          "name": "POST /scenarios — Case 1",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "if (body.id) {",
+                  "  pm.collectionVariables.set('scenarioId', body.id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Case 1 scenario\",\n  \"inputs\": {\n    \"applicantType\": \"single\",\n    \"dependants\": 0,\n    \"netMonthlyIncome\": 7500,\n    \"grossAnnualIncome\": 130000,\n    \"monthlyRentalIncome\": 0,\n    \"declaredMonthlyExpenses\": 2200,\n    \"monthlyLoanRepayments\": 0,\n    \"loanBalances\": 0,\n    \"creditCardLimits\": 10000,\n    \"loanTermYears\": 30\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/scenarios",
+              "host": ["{{baseUrl}}"],
+              "path": ["scenarios"]
+            },
+            "description": "Creates a scenario. The server recalculates; do not send results. Expects 201 and Lender A maxBorrowing 579000. Saves the new id to the scenarioId collection variable."
+          }
+        },
+        {
+          "name": "GET /scenarios",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/scenarios",
+              "host": ["{{baseUrl}}"],
+              "path": ["scenarios"]
+            },
+            "description": "Lists saved scenarios, newest first. Expects 200."
+          }
+        },
+        {
+          "name": "GET /scenarios/:id",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/scenarios/{{scenarioId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["scenarios", "{{scenarioId}}"]
+            },
+            "description": "Reopens one scenario. Run POST /scenarios — Case 1 first so scenarioId is set. Expects 200."
+          }
+        },
+        {
+          "name": "PATCH /scenarios/:id — Case 2 inputs",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Case 2 scenario\",\n  \"inputs\": {\n    \"applicantType\": \"couple\",\n    \"dependants\": 2,\n    \"netMonthlyIncome\": 12800,\n    \"grossAnnualIncome\": 160000,\n    \"monthlyRentalIncome\": 2400,\n    \"declaredMonthlyExpenses\": 4500,\n    \"monthlyLoanRepayments\": 650,\n    \"loanBalances\": 25000,\n    \"creditCardLimits\": 15000,\n    \"loanTermYears\": 30\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/scenarios/{{scenarioId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["scenarios", "{{scenarioId}}"]
+            },
+            "description": "Updates name and inputs. The server recalculates. Run POST /scenarios — Case 1 first. Expects 200.\nLender A: 935000 DTI 5660.01\nLender B: 926000 SERVICING 5486.52\nLender C: 935000 DTI 5781.30"
+          }
+        },
+        {
+          "name": "PATCH /scenarios/:id — name only",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Renamed scenario\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/scenarios/{{scenarioId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["scenarios", "{{scenarioId}}"]
+            },
+            "description": "Renames a scenario. The server still recalculates from the stored inputs. Expects 200."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Scenarios — invalid input and 404",
+      "item": [
+        {
+          "name": "POST /scenarios — client results rejected",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Should fail\",\n  \"inputs\": {\n    \"applicantType\": \"single\",\n    \"dependants\": 0,\n    \"netMonthlyIncome\": 7500,\n    \"grossAnnualIncome\": 130000,\n    \"monthlyRentalIncome\": 0,\n    \"declaredMonthlyExpenses\": 2200,\n    \"monthlyLoanRepayments\": 0,\n    \"loanBalances\": 0,\n    \"creditCardLimits\": 10000,\n    \"loanTermYears\": 30\n  },\n  \"results\": [{ \"lender\": \"Fake\", \"maxBorrowing\": 1 }]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/scenarios",
+              "host": ["{{baseUrl}}"],
+              "path": ["scenarios"]
+            },
+            "description": "Expects 400. property results should not exist."
+          }
+        },
+        {
+          "name": "POST /scenarios — empty name and bad loan term",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"\",\n  \"inputs\": {\n    \"applicantType\": \"single\",\n    \"dependants\": 0,\n    \"netMonthlyIncome\": 7500,\n    \"grossAnnualIncome\": 130000,\n    \"monthlyRentalIncome\": 0,\n    \"declaredMonthlyExpenses\": 2200,\n    \"monthlyLoanRepayments\": 0,\n    \"loanBalances\": 0,\n    \"creditCardLimits\": 10000,\n    \"loanTermYears\": 0\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/scenarios",
+              "host": ["{{baseUrl}}"],
+              "path": ["scenarios"]
+            },
+            "description": "Expects 400. Messages should mention name and inputs.loanTermYears."
+          }
+        },
+        {
+          "name": "GET /scenarios/:id — unknown id",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/scenarios/00000000-0000-4000-8000-000000000000",
+              "host": ["{{baseUrl}}"],
+              "path": ["scenarios", "00000000-0000-4000-8000-000000000000"]
+            },
+            "description": "Expects 404."
+          }
+        },
+        {
+          "name": "GET /scenarios/:id — malformed id",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/scenarios/not-a-uuid",
+              "host": ["{{baseUrl}}"],
+              "path": ["scenarios", "not-a-uuid"]
+            },
+            "description": "Expects 404."
+          }
+        },
+        {
+          "name": "PATCH /scenarios/:id — unknown id",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Missing\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/scenarios/00000000-0000-4000-8000-000000000000",
+              "host": ["{{baseUrl}}"],
+              "path": ["scenarios", "00000000-0000-4000-8000-000000000000"]
+            },
+            "description": "Expects 404."
+          }
+        },
+        {
+          "name": "PATCH /scenarios/:id — empty body",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/scenarios/{{scenarioId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["scenarios", "{{scenarioId}}"]
+            },
+            "description": "Run POST /scenarios — Case 1 first. Expects 400: update must include name or inputs."
           }
         }
       ]

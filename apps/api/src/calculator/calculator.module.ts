@@ -5,5 +5,6 @@ import { CalculatorService } from './calculator.service';
 @Module({
   controllers: [CalculatorController],
   providers: [CalculatorService],
+  exports: [CalculatorService],
 })
 export class CalculatorModule {}
