@@ -185,6 +185,38 @@ export class ChatService {
             });
           }
 
+          if (
+            isPayoffQuestion(question) &&
+            !requestedPayoff(question, body.inputs) &&
+            looksLikeBorrowingFigures(reply) &&
+            !asksForPayoffAmounts(reply)
+          ) {
+            if (!retriedPayoffWhatIf) {
+              retriedPayoffWhatIf = true;
+              messages.push({ role: 'assistant', content: reply });
+              messages.push({
+                role: 'system',
+                content:
+                  'The broker asked to pay off a loan but did not give both the monthly repayment and the outstanding balance. Ask for both amounts. Do not quote borrowing figures as the payoff result.',
+              });
+              continue;
+            }
+
+            this.logChat({
+              tools: toolsUsed,
+              latencyMs: Date.now() - started,
+              promptTokens,
+              completionTokens,
+              totalTokens,
+              outcome: 'ok',
+            });
+            return {
+              reply:
+                'To calculate paying off the loan, I need both the monthly repayment and the outstanding balance.',
+              toolResults,
+            };
+          }
+
           const payoff = requestedPayoff(question, body.inputs);
           if (
             payoff &&
@@ -466,11 +498,20 @@ function looksLikeBorrowingFigures(text: string): boolean {
 
 function requestedCardLimit(question: string): number | null {
   if (!/credit card/i.test(question)) return null;
-  const match = question.match(/\$\s*([\d,]+(?:\.\d{1,2})?)/);
-  if (!match) return null;
-  const amount = Number(match[1].replace(/,/g, ''));
-  if (!Number.isFinite(amount) || amount < 0) return null;
-  return amount;
+
+  const nearCard =
+    question.match(
+      /credit card(?:\s+limit)?[^\d$]{0,48}\$\s*([\d,]+(?:\.\d{1,2})?)/i,
+    ) ??
+    question.match(
+      /\$\s*([\d,]+(?:\.\d{1,2})?)[^\n.]{0,24}credit card/i,
+    );
+  if (nearCard) return parseMoney(nearCard[1]);
+
+  const amounts = [...question.matchAll(/\$\s*([\d,]+(?:\.\d{1,2})?)/g)]
+    .map((match) => parseMoney(match[1]))
+    .filter((amount): amount is number => amount !== null);
+  return amounts.length === 1 ? amounts[0] : null;
 }
 
 function inferOverrides(
@@ -494,7 +535,7 @@ function requestedPayoff(
   question: string,
   current: ClientInput,
 ): Pick<ClientInput, 'monthlyLoanRepayments' | 'loanBalances'> | null {
-  if (!/(paid off|pay off|payoff)/i.test(question)) return null;
+  if (!isPayoffQuestion(question)) return null;
 
   const repaymentMatch =
     question.match(
@@ -618,6 +659,20 @@ function questionNeedsCalculator(question: string): boolean {
   );
 }
 
+function isPayoffQuestion(question: string): boolean {
+  return /(paid off|pay off|payoff)/i.test(question);
+}
+
+function asksForPayoffAmounts(reply: string): boolean {
+  return (
+    /(repayment|monthly payment).{0,40}(balance|outstanding)/i.test(reply) ||
+    /(balance|outstanding).{0,40}(repayment|monthly payment)/i.test(reply) ||
+    (/need/i.test(reply) &&
+      /repayment/i.test(reply) &&
+      /balance/i.test(reply))
+  );
+}
+
 function assumedHigherLender(question: string): string | null {
   const match = question.match(/lender\s*([abc])/i);
   if (!match) return null;
@@ -635,6 +690,22 @@ function highestLenders(results: LenderResult[]): string[] {
     .map((row) => row.lender);
 }
 
+function correctsFalseRanking(
+  reply: string,
+  assumed: string,
+  highest: string[],
+): boolean {
+  const namesHighest = highest.every((name) =>
+    reply.toLowerCase().includes(name.toLowerCase()),
+  );
+  const deniesAssumption =
+    new RegExp(
+      `${assumed}[^.\\n]{0,50}(is not|isn't|not the highest|cannot borrow more|can't borrow more)`,
+      'i',
+    ).test(reply) || /not the highest/i.test(reply);
+  return namesHighest && deniesAssumption;
+}
+
 function rankingCorrection(
   question: string,
   reply: string,
@@ -646,9 +717,7 @@ function rankingCorrection(
 
   const highest = highestLenders(latest.results);
   if (highest.length === 0 || highest.includes(assumed)) return null;
-  if (highest.some((name) => reply.toLowerCase().includes(name.toLowerCase()))) {
-    return null;
-  }
+  if (correctsFalseRanking(reply, assumed, highest)) return null;
 
   const ranking = latest.results
     .map(

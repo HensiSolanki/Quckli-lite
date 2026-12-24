@@ -294,4 +294,124 @@ describe('ChatService', () => {
     expect(response.reply).toMatch(/up \$18,000/);
     expect(response.reply).toContain('$597,000');
   });
+
+  it('corrects a false highest-lender claim even when the reply also names the real winner', async () => {
+    const ranked = [
+      {
+        lender: 'Lender A',
+        expensesUsed: 2500,
+        surplus: 8300,
+        servicingLimit: 1000000,
+        dtiLimit: 792000,
+        maxBorrowing: 792000,
+        limitApplied: 'DTI' as const,
+        monthlyRepayment: 4794.36,
+      },
+      {
+        lender: 'Lender B',
+        expensesUsed: 2700,
+        surplus: 8100,
+        servicingLimit: 980000,
+        dtiLimit: 924000,
+        maxBorrowing: 924000,
+        limitApplied: 'DTI' as const,
+        monthlyRepayment: 5474.67,
+      },
+      {
+        lender: 'Lender C',
+        expensesUsed: 2400,
+        surplus: 8400,
+        servicingLimit: 1050000,
+        dtiLimit: 792000,
+        maxBorrowing: 792000,
+        limitApplied: 'DTI' as const,
+        monthlyRepayment: 4897.1,
+      },
+    ];
+    calculator.calculate.mockResolvedValue({ results: ranked });
+    const falseReply =
+      'Lender C can borrow more. Lender A: $792,000 (DTI). Lender B: $924,000 (DTI). Lender C: $792,000 (DTI).';
+    llm.complete
+      .mockResolvedValueOnce({
+        content: null,
+        toolCalls: [
+          {
+            id: 'call_1',
+            name: 'calculate_borrowing_power',
+            arguments: '{}',
+          },
+        ],
+        usage: { promptTokens: 10, completionTokens: 4, totalTokens: 14 },
+      })
+      .mockResolvedValueOnce({
+        content: falseReply,
+        toolCalls: [],
+        usage: { promptTokens: 20, completionTokens: 8, totalTokens: 28 },
+      })
+      .mockResolvedValueOnce({
+        content: falseReply,
+        toolCalls: [],
+        usage: { promptTokens: 24, completionTokens: 8, totalTokens: 32 },
+      });
+
+    const response = await service.chat({
+      inputs: {
+        ...inputs,
+        netMonthlyIncome: 11000,
+        grossAnnualIncome: 132000,
+      },
+      messages: [
+        {
+          role: 'user',
+          content: 'Why can this client borrow more from Lender C?',
+        },
+      ],
+    });
+
+    expect(response.reply).toMatch(/Lender C is not the highest/);
+    expect(response.reply).toContain('Lender B');
+    expect(response.reply).toContain('$924,000');
+  });
+
+  it('asks for both loan amounts before quoting a payoff what-if', async () => {
+    calculator.calculate.mockResolvedValue({ results: currentCase2Results });
+    llm.complete
+      .mockResolvedValueOnce({
+        content: null,
+        toolCalls: [
+          {
+            id: 'call_1',
+            name: 'calculate_borrowing_power',
+            arguments: '{}',
+          },
+        ],
+        usage: { promptTokens: 10, completionTokens: 4, totalTokens: 14 },
+      })
+      .mockResolvedValueOnce({
+        content:
+          'After paying off the car loan: Lender A: $935,000 (DTI). Lender B: $926,000 (SERVICING). Lender C: $935,000 (DTI).',
+        toolCalls: [],
+        usage: { promptTokens: 20, completionTokens: 8, totalTokens: 28 },
+      })
+      .mockResolvedValueOnce({
+        content:
+          'After paying off the car loan: Lender A: $935,000 (DTI). Lender B: $926,000 (SERVICING). Lender C: $935,000 (DTI).',
+        toolCalls: [],
+        usage: { promptTokens: 24, completionTokens: 8, totalTokens: 32 },
+      });
+
+    const response = await service.chat({
+      inputs: case2Inputs,
+      messages: [
+        {
+          role: 'user',
+          content: 'What if they paid off the car loan?',
+        },
+      ],
+    });
+
+    expect(response.reply).toMatch(/monthly repayment/i);
+    expect(response.reply).toMatch(/balance/i);
+    expect(response.reply).not.toContain('$935,000');
+  });
 });
