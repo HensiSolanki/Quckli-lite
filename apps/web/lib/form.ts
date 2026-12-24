@@ -119,16 +119,47 @@ export function toClientInput(values: FormValues): ClientInput {
   };
 }
 
+export function fromClientInput(input: ClientInput): FormValues {
+  return {
+    applicantType: input.applicantType,
+    dependants: String(input.dependants),
+    netMonthlyIncome: String(input.netMonthlyIncome),
+    grossAnnualIncome: String(input.grossAnnualIncome),
+    monthlyRentalIncome: String(input.monthlyRentalIncome),
+    declaredMonthlyExpenses: String(input.declaredMonthlyExpenses),
+    monthlyLoanRepayments: String(input.monthlyLoanRepayments),
+    loanBalances: String(input.loanBalances),
+    creditCardLimits: String(input.creditCardLimits),
+    loanTermYears: String(input.loanTermYears),
+  };
+}
+
+export function formsEqual(left: FormValues, right: FormValues): boolean {
+  return FORM_FIELDS.every((field) => left[field].trim() === right[field].trim());
+}
+
+export function validateScenarioName(name: string): string | undefined {
+  const trimmed = name.trim();
+  if (!trimmed) return 'Enter a scenario name.';
+  if (trimmed.length > 120) return 'Scenario name cannot exceed 120 characters.';
+  return undefined;
+}
+
 /** Map API validation messages that start with a field name back onto the form. */
 export function errorsFromApiMessages(messages: string[]): FieldErrors {
   const errors: FieldErrors = {};
   for (const message of messages) {
+    const normalised = message.replace(/^inputs\./i, '');
     const field = FORM_FIELDS.find((name) =>
-      message.toLowerCase().startsWith(name.toLowerCase()),
+      normalised.toLowerCase().startsWith(name.toLowerCase()),
     );
     if (field && !errors[field]) {
-      errors[field] = message;
+      errors[field] = normalised;
     }
   }
   return errors;
+}
+
+export function nameErrorFromApiMessages(messages: string[]): string | undefined {
+  return messages.find((message) => message.toLowerCase().startsWith('name '));
 }

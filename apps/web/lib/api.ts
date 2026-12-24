@@ -1,4 +1,9 @@
-import type { CalculateResponse, ClientInput, LenderResult } from './types';
+import type {
+  CalculateResponse,
+  ClientInput,
+  LenderResult,
+  Scenario,
+} from './types';
 
 export class ApiError extends Error {
   constructor(
@@ -31,6 +36,37 @@ function isLenderResult(value: unknown): value is LenderResult {
   );
 }
 
+function isClientInput(value: unknown): value is ClientInput {
+  if (!value || typeof value !== 'object') return false;
+  const row = value as Record<string, unknown>;
+  return (
+    (row.applicantType === 'single' || row.applicantType === 'couple') &&
+    typeof row.dependants === 'number' &&
+    typeof row.netMonthlyIncome === 'number' &&
+    typeof row.grossAnnualIncome === 'number' &&
+    typeof row.monthlyRentalIncome === 'number' &&
+    typeof row.declaredMonthlyExpenses === 'number' &&
+    typeof row.monthlyLoanRepayments === 'number' &&
+    typeof row.loanBalances === 'number' &&
+    typeof row.creditCardLimits === 'number' &&
+    typeof row.loanTermYears === 'number'
+  );
+}
+
+function isScenario(value: unknown): value is Scenario {
+  if (!value || typeof value !== 'object') return false;
+  const row = value as Record<string, unknown>;
+  return (
+    typeof row.id === 'string' &&
+    typeof row.name === 'string' &&
+    isClientInput(row.inputs) &&
+    Array.isArray(row.results) &&
+    row.results.every(isLenderResult) &&
+    typeof row.createdAt === 'string' &&
+    typeof row.updatedAt === 'string'
+  );
+}
+
 function readMessages(body: unknown): string[] {
   if (!body || typeof body !== 'object') return [];
   const message = (body as { message?: unknown }).message;
@@ -41,9 +77,10 @@ function readMessages(body: unknown): string[] {
   return [];
 }
 
-export async function calculateBorrowing(
-  input: ClientInput,
-): Promise<CalculateResponse> {
+async function requestJson(
+  path: string,
+  init?: RequestInit,
+): Promise<{ status: number; body: unknown }> {
   const apiUrl = getApiUrl();
   if (!apiUrl) {
     throw new ApiError(
@@ -54,11 +91,7 @@ export async function calculateBorrowing(
 
   let response: Response;
   try {
-    response = await fetch(`${apiUrl}/calculate`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(input),
-    });
+    response = await fetch(`${apiUrl}${path}`, init);
   } catch {
     throw new ApiError(
       'Could not reach the calculator. Check that the API is running.',
@@ -77,10 +110,13 @@ export async function calculateBorrowing(
     const messages = readMessages(body);
     if (response.status === 400) {
       throw new ApiError(
-        messages[0] ?? 'Some of the client details are not valid.',
+        messages[0] ?? 'Some of the details are not valid.',
         400,
         messages,
       );
+    }
+    if (response.status === 404) {
+      throw new ApiError(messages[0] ?? 'That scenario was not found.', 404, messages);
     }
     if (response.status === 503) {
       throw new ApiError(
@@ -96,10 +132,68 @@ export async function calculateBorrowing(
     );
   }
 
+  return { status: response.status, body };
+}
+
+export async function calculateBorrowing(
+  input: ClientInput,
+): Promise<CalculateResponse> {
+  const { body, status } = await requestJson('/calculate', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(input),
+  });
+
   const results = (body as { results?: unknown } | null)?.results;
   if (!Array.isArray(results) || !results.every(isLenderResult)) {
-    throw new ApiError('The calculator returned an unexpected response.', response.status);
+    throw new ApiError('The calculator returned an unexpected response.', status);
   }
 
   return { results };
+}
+
+export async function listScenarios(): Promise<Scenario[]> {
+  const { body, status } = await requestJson('/scenarios');
+  if (!Array.isArray(body) || !body.every(isScenario)) {
+    throw new ApiError('The scenario list returned an unexpected response.', status);
+  }
+  return body;
+}
+
+export async function getScenario(id: string): Promise<Scenario> {
+  const { body, status } = await requestJson(`/scenarios/${id}`);
+  if (!isScenario(body)) {
+    throw new ApiError('The scenario returned an unexpected response.', status);
+  }
+  return body;
+}
+
+export async function createScenario(
+  name: string,
+  inputs: ClientInput,
+): Promise<Scenario> {
+  const { body, status } = await requestJson('/scenarios', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name, inputs }),
+  });
+  if (!isScenario(body)) {
+    throw new ApiError('The saved scenario returned an unexpected response.', status);
+  }
+  return body;
+}
+
+export async function updateScenario(
+  id: string,
+  payload: { name?: string; inputs?: ClientInput },
+): Promise<Scenario> {
+  const { body, status } = await requestJson(`/scenarios/${id}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  if (!isScenario(body)) {
+    throw new ApiError('The updated scenario returned an unexpected response.', status);
+  }
+  return body;
 }

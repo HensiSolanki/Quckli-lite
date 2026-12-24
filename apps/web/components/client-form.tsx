@@ -6,9 +6,19 @@ interface ClientFormProps {
   values: FormValues;
   errors: FieldErrors;
   disabled: boolean;
+  calculating: boolean;
+  scenarioName: string;
+  nameError?: string;
+  unsaved: boolean;
+  saving: boolean;
+  editingExisting: boolean;
   onChange: (field: FormField, value: string) => void;
+  onNameChange: (value: string) => void;
+  onNameBlur: () => void;
   onBlur: (field: FormField) => void;
   onSubmit: () => void;
+  onSave: () => void;
+  onSaveAsNew?: () => void;
 }
 
 interface MoneyField {
@@ -81,10 +91,22 @@ export function ClientForm({
   values,
   errors,
   disabled,
+  calculating,
+  scenarioName,
+  nameError,
+  unsaved,
+  saving,
+  editingExisting,
   onChange,
+  onNameChange,
+  onNameBlur,
   onBlur,
   onSubmit,
+  onSave,
+  onSaveAsNew,
 }: ClientFormProps) {
+  const busy = disabled || saving;
+
   return (
     <form
       className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-6"
@@ -94,11 +116,44 @@ export function ClientForm({
         onSubmit();
       }}
     >
-      <div className="mb-5">
-        <h2 className="text-lg font-semibold text-slate-900">Client details</h2>
-        <p className="mt-1 text-sm text-slate-600">
-          Enter the household once. Amounts are in Australian dollars.
-        </p>
+      <div className="mb-5 flex items-start justify-between gap-3">
+        <div>
+          <h2 className="text-lg font-semibold text-slate-900">Client details</h2>
+          <p className="mt-1 text-sm text-slate-600">
+            Enter the household once. Amounts are in Australian dollars.
+          </p>
+        </div>
+        {unsaved ? (
+          <p
+            className="rounded-full bg-amber-100 px-2.5 py-1 text-xs font-semibold text-amber-950"
+            role="status"
+          >
+            Unsaved changes
+          </p>
+        ) : (
+          <p className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-600">
+            {editingExisting ? 'Saved' : 'Not saved'}
+          </p>
+        )}
+      </div>
+
+      <div className="mb-4">
+        <label htmlFor="scenarioName" className="text-sm font-medium text-slate-800">
+          Scenario name
+        </label>
+        <input
+          id="scenarioName"
+          className={fieldClass(Boolean(nameError))}
+          value={scenarioName}
+          disabled={busy}
+          maxLength={120}
+          placeholder="e.g. Chen refinance"
+          aria-invalid={Boolean(nameError)}
+          aria-describedby={nameError ? 'scenarioName-error' : undefined}
+          onChange={(event) => onNameChange(event.target.value)}
+          onBlur={onNameBlur}
+        />
+        <FieldError id="scenarioName-error" message={nameError} />
       </div>
 
       <fieldset className="mb-4">
@@ -122,7 +177,7 @@ export function ClientForm({
                   name="applicantType"
                   value={option}
                   checked={selected}
-                  disabled={disabled}
+                  disabled={busy}
                   onChange={() => onChange('applicantType', option)}
                   onBlur={() => onBlur('applicantType')}
                 />
@@ -144,7 +199,7 @@ export function ClientForm({
             className={fieldClass(Boolean(errors.dependants))}
             inputMode="numeric"
             value={values.dependants}
-            disabled={disabled}
+            disabled={busy}
             aria-invalid={Boolean(errors.dependants)}
             aria-describedby={errors.dependants ? 'dependants-error' : undefined}
             onChange={(event) => onChange('dependants', event.target.value)}
@@ -165,7 +220,7 @@ export function ClientForm({
             className={fieldClass(Boolean(errors.loanTermYears))}
             inputMode="numeric"
             value={values.loanTermYears}
-            disabled={disabled}
+            disabled={busy}
             aria-invalid={Boolean(errors.loanTermYears)}
             aria-describedby={
               errors.loanTermYears ? 'loanTermYears-error' : 'loanTermYears-hint'
@@ -195,7 +250,7 @@ export function ClientForm({
               className={fieldClass(Boolean(errors[item.field]))}
               inputMode="decimal"
               value={values[item.field]}
-              disabled={disabled}
+              disabled={busy}
               aria-invalid={Boolean(errors[item.field])}
               aria-describedby={
                 errors[item.field] ? `${item.field}-error` : undefined
@@ -208,13 +263,33 @@ export function ClientForm({
         ))}
       </div>
 
-      <button
-        type="submit"
-        disabled={disabled}
-        className="mt-6 flex h-12 w-full items-center justify-center rounded-xl bg-teal-800 px-4 text-sm font-semibold text-white shadow-sm transition hover:bg-teal-900 disabled:cursor-not-allowed disabled:bg-slate-400"
-      >
-        {disabled ? 'Calculating…' : 'Compare lenders'}
-      </button>
+      <div className="mt-6 grid gap-3 sm:grid-cols-2">
+        <button
+          type="submit"
+          disabled={busy}
+          className="flex h-12 w-full items-center justify-center rounded-xl bg-teal-800 px-4 text-sm font-semibold text-white shadow-sm transition hover:bg-teal-900 disabled:cursor-not-allowed disabled:bg-slate-400"
+        >
+          {calculating ? 'Calculating…' : 'Compare lenders'}
+        </button>
+        <button
+          type="button"
+          disabled={busy}
+          onClick={onSave}
+          className="flex h-12 w-full items-center justify-center rounded-xl border border-teal-800 px-4 text-sm font-semibold text-teal-900 shadow-sm transition hover:bg-teal-50 disabled:cursor-not-allowed disabled:border-slate-300 disabled:text-slate-400"
+        >
+          {saving ? 'Saving…' : editingExisting ? 'Save changes' : 'Save scenario'}
+        </button>
+      </div>
+      {editingExisting && onSaveAsNew ? (
+        <button
+          type="button"
+          disabled={busy}
+          onClick={onSaveAsNew}
+          className="mt-3 text-sm font-medium text-teal-800 underline-offset-2 hover:underline disabled:text-slate-400"
+        >
+          Save as a new scenario
+        </button>
+      ) : null}
     </form>
   );
 }

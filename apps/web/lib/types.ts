@@ -31,6 +31,16 @@ export interface CalculateResponse {
   results: LenderResult[];
 }
 
+/** Saved scenario from GET/POST/PATCH /scenarios. Results are stored by the API. */
+export interface Scenario {
+  id: string;
+  name: string;
+  inputs: ClientInput;
+  results: LenderResult[];
+  createdAt: string;
+  updatedAt: string;
+}
+
 export type FormValues = {
   applicantType: ApplicantType;
   dependants: string;
