@@ -1,0 +1,224 @@
+{
+  "info": {
+    "_postman_id": "8f3c1a2e-6b47-4d91-9e20-7c5a4f8d1b30",
+    "name": "Quckli-lite API",
+    "description": "Import this collection in Postman (Import → File). Start the API with `npm start` in apps/api, then send requests. Change the `baseUrl` collection variable if the API is not on http://localhost:3000.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:3000"
+    }
+  ],
+  "item": [
+    {
+      "name": "Health",
+      "item": [
+        {
+          "name": "GET /",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/",
+              "host": ["{{baseUrl}}"],
+              "path": [""]
+            },
+            "description": "Sample root route. Expects 200 and the text Hello World!"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Lenders",
+      "item": [
+        {
+          "name": "GET /lenders",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/lenders",
+              "host": ["{{baseUrl}}"],
+              "path": ["lenders"]
+            },
+            "description": "Returns Lender A, B and C with rules as numbers. Expects 200."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Calculate",
+      "item": [
+        {
+          "name": "POST /calculate — Case 1 (single, no dependants)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"applicantType\": \"single\",\n  \"dependants\": 0,\n  \"netMonthlyIncome\": 7500,\n  \"grossAnnualIncome\": 130000,\n  \"monthlyRentalIncome\": 0,\n  \"declaredMonthlyExpenses\": 2200,\n  \"monthlyLoanRepayments\": 0,\n  \"loanBalances\": 0,\n  \"creditCardLimits\": 10000,\n  \"loanTermYears\": 30\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/calculate",
+              "host": ["{{baseUrl}}"],
+              "path": ["calculate"]
+            },
+            "description": "Reference case 1. Expects 200.\nLender A: 579000 SERVICING 3504.97\nLender B: 554000 SERVICING 3282.43\nLender C: 607000 SERVICING 3753.21"
+          }
+        },
+        {
+          "name": "POST /calculate — Case 2 (couple, 2 dependants)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"applicantType\": \"couple\",\n  \"dependants\": 2,\n  \"netMonthlyIncome\": 12800,\n  \"grossAnnualIncome\": 160000,\n  \"monthlyRentalIncome\": 2400,\n  \"declaredMonthlyExpenses\": 4500,\n  \"monthlyLoanRepayments\": 650,\n  \"loanBalances\": 25000,\n  \"creditCardLimits\": 15000,\n  \"loanTermYears\": 30\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/calculate",
+              "host": ["{{baseUrl}}"],
+              "path": ["calculate"]
+            },
+            "description": "Reference case 2. Expects 200.\nLender A: 935000 DTI 5660.01\nLender B: 926000 SERVICING 5486.52\nLender C: 935000 DTI 5781.30"
+          }
+        },
+        {
+          "name": "POST /calculate — Case 3 (tight budget)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"applicantType\": \"single\",\n  \"dependants\": 1,\n  \"netMonthlyIncome\": 4000,\n  \"grossAnnualIncome\": 65000,\n  \"monthlyRentalIncome\": 0,\n  \"declaredMonthlyExpenses\": 3000,\n  \"monthlyLoanRepayments\": 600,\n  \"loanBalances\": 20000,\n  \"creditCardLimits\": 5000,\n  \"loanTermYears\": 30\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/calculate",
+              "host": ["{{baseUrl}}"],
+              "path": ["calculate"]
+            },
+            "description": "Reference case 3. Expects 200.\nLender A: 0 SERVICING 0\nLender B: 0 SERVICING 0\nLender C: 6000 SERVICING 37.10"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Calculate — invalid input",
+      "item": [
+        {
+          "name": "POST /calculate — negative income, fractional dependants, bad term, unknown field",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"applicantType\": \"single\",\n  \"dependants\": 1.5,\n  \"netMonthlyIncome\": -1,\n  \"grossAnnualIncome\": 130000,\n  \"monthlyRentalIncome\": 0,\n  \"declaredMonthlyExpenses\": 2200,\n  \"monthlyLoanRepayments\": 0,\n  \"loanBalances\": 0,\n  \"creditCardLimits\": 10000,\n  \"loanTermYears\": 0,\n  \"extraField\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/calculate",
+              "host": ["{{baseUrl}}"],
+              "path": ["calculate"]
+            },
+            "description": "Expects 400. Messages should mention extraField, dependants, netMonthlyIncome and loanTermYears."
+          }
+        },
+        {
+          "name": "POST /calculate — missing required fields",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"applicantType\": \"couple\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/calculate",
+              "host": ["{{baseUrl}}"],
+              "path": ["calculate"]
+            },
+            "description": "Expects 400 with a message for each missing field."
+          }
+        },
+        {
+          "name": "POST /calculate — loan term above 40",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"applicantType\": \"single\",\n  \"dependants\": 0,\n  \"netMonthlyIncome\": 7500,\n  \"grossAnnualIncome\": 130000,\n  \"monthlyRentalIncome\": 0,\n  \"declaredMonthlyExpenses\": 2200,\n  \"monthlyLoanRepayments\": 0,\n  \"loanBalances\": 0,\n  \"creditCardLimits\": 10000,\n  \"loanTermYears\": 41\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/calculate",
+              "host": ["{{baseUrl}}"],
+              "path": ["calculate"]
+            },
+            "description": "Expects 400. loanTermYears must be between 1 and 40."
+          }
+        }
+      ]
+    }
+  ]
+}
