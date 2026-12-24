@@ -1,10 +1,5 @@
 import { highlightLenders } from './highlight';
-import type { LenderResult } from './types';
-
-const FOLLOW_UP_SUGGESTIONS = [
-  'What if they paid off the car loan?',
-  'How much would the limit change if the credit card limit dropped to $5,000?',
-];
+import type { ClientInput, LenderResult } from './types';
 
 function formatLenderList(names: string[]): string {
   if (names.length <= 1) return names[0] ?? 'this lender';
@@ -12,10 +7,33 @@ function formatLenderList(names: string[]): string {
   return `${names.slice(0, -1).join(', ')}, and ${names[names.length - 1]}`;
 }
 
-/** Suggested questions follow the current calculator ranking. */
-export function chatSuggestions(results: LenderResult[] | null): string[] {
+function followUpSuggestions(inputs: ClientInput | null): string[] {
+  const suggestions: string[] = [];
+  if (
+    inputs &&
+    (inputs.monthlyLoanRepayments > 0 || inputs.loanBalances > 0)
+  ) {
+    suggestions.push('What if they paid off the car loan?');
+  }
+  if (inputs && inputs.creditCardLimits > 5000) {
+    suggestions.push(
+      'How much would the limit change if the credit card limit dropped to $5,000?',
+    );
+  } else if (inputs && inputs.creditCardLimits < 5000) {
+    suggestions.push(
+      'How much would the limit change if the credit card limit rose to $5,000?',
+    );
+  }
+  return suggestions;
+}
+
+/** Suggested questions follow the current calculator ranking and inputs. */
+export function chatSuggestions(
+  results: LenderResult[] | null,
+  inputs: ClientInput | null = null,
+): string[] {
   if (!results || results.length === 0) {
-    return FOLLOW_UP_SUGGESTIONS;
+    return followUpSuggestions(inputs);
   }
 
   const highlight = highlightLenders(results);
@@ -29,5 +47,5 @@ export function chatSuggestions(results: LenderResult[] | null): string[] {
     lead = `Why can this client borrow more from ${highlight.highestLenders[0]}?`;
   }
 
-  return [lead, ...FOLLOW_UP_SUGGESTIONS];
+  return [lead, ...followUpSuggestions(inputs)];
 }

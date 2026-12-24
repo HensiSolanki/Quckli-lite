@@ -10,6 +10,7 @@ interface LenderResultsProps {
   status: ResultsStatus;
   results: LenderResult[] | null;
   error: string | null;
+  stale?: boolean;
   onRetry?: () => void;
 }
 
@@ -29,6 +30,7 @@ export function LenderResults({
   status,
   results,
   error,
+  stale = false,
   onRetry,
 }: LenderResultsProps) {
   const highlight = results ? highlightLenders(results) : null;
@@ -96,6 +98,12 @@ export function LenderResults({
 
       {status === 'ready' && results && results.length > 0 && highlight ? (
         <div className="flex flex-col gap-4">
+          {stale ? (
+            <p className="rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-950">
+              These results are for the last calculated details. Compare lenders
+              again to update them.
+            </p>
+          ) : null}
           {highlight.allZero ? (
             <p className="rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-950">
               None of these lenders can offer borrowing on these numbers, so no

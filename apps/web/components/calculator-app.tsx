@@ -13,6 +13,7 @@ import {
 import {
   DEFAULT_FORM,
   errorsFromApiMessages,
+  formMatchesInputs,
   formsEqual,
   fromClientInput,
   nameErrorFromApiMessages,
@@ -80,6 +81,11 @@ export function CalculatorApp() {
 
   const loading = status === 'loading';
   const busy = loading || saving || opening;
+  const resultsStale = Boolean(
+    calculatedInputs &&
+      status === 'ready' &&
+      !formMatchesInputs(values, calculatedInputs),
+  );
   const baselineForm = activeScenario
     ? fromClientInput(activeScenario.inputs)
     : DEFAULT_FORM;
@@ -230,7 +236,8 @@ export function CalculatorApp() {
         setError(null);
         return;
       }
-      setStatus('error');
+      if (!results) setStatus('error');
+      else setStatus('ready');
       setError(
         caught instanceof Error
           ? caught.message
@@ -268,7 +275,7 @@ export function CalculatorApp() {
       if (caught instanceof ApiError && applyApiFieldErrors(caught)) {
         return;
       }
-      setStatus('error');
+      if (!results) setStatus('error');
       setError(
         caught instanceof Error ? caught.message : 'Could not save this scenario.',
       );
@@ -287,7 +294,7 @@ export function CalculatorApp() {
       const scenario = await getScenario(id);
       applyScenario(scenario);
     } catch (caught) {
-      setStatus('error');
+      if (!results) setStatus('error');
       setError(
         caught instanceof Error ? caught.message : 'Could not reopen that scenario.',
       );
@@ -312,6 +319,14 @@ export function CalculatorApp() {
         {opening ? (
           <p className="text-sm text-slate-600" aria-live="polite">
             Reopening scenario…
+          </p>
+        ) : null}
+        {error && status !== 'error' ? (
+          <p
+            className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800"
+            role="alert"
+          >
+            {error}
           </p>
         ) : null}
         <ClientForm
@@ -340,6 +355,7 @@ export function CalculatorApp() {
             status={status}
             results={results}
             error={error}
+            stale={resultsStale}
             onRetry={apiReady ? submit : undefined}
           />
           <ChatPanel
@@ -347,6 +363,7 @@ export function CalculatorApp() {
             inputs={calculatedInputs}
             results={results}
             enabled={status === 'ready' && Boolean(calculatedInputs)}
+            stale={resultsStale}
             disabled={busy}
           />
         </div>

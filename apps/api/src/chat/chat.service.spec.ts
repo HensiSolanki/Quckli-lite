@@ -35,6 +35,54 @@ const body: ChatDto = {
   messages: [{ role: 'user', content: 'What if the card limit dropped to 5000?' }],
 };
 
+const case2Inputs = {
+  ...inputs,
+  applicantType: 'couple' as const,
+  dependants: 2,
+  monthlyLoanRepayments: 650,
+  loanBalances: 25000,
+  creditCardLimits: 15000,
+};
+
+const currentCase2Results = [
+  {
+    lender: 'Lender A',
+    expensesUsed: 6000,
+    surplus: 5000,
+    servicingLimit: 900000,
+    dtiLimit: 935000,
+    maxBorrowing: 935000,
+    limitApplied: 'DTI' as const,
+    monthlyRepayment: 5660.01,
+  },
+  {
+    lender: 'Lender B',
+    expensesUsed: 6000,
+    surplus: 4900,
+    servicingLimit: 926000,
+    dtiLimit: 1095000,
+    maxBorrowing: 926000,
+    limitApplied: 'SERVICING' as const,
+    monthlyRepayment: 5486.52,
+  },
+  {
+    lender: 'Lender C',
+    expensesUsed: 5100,
+    surplus: 5200,
+    servicingLimit: 940000,
+    dtiLimit: 935000,
+    maxBorrowing: 935000,
+    limitApplied: 'DTI' as const,
+    monthlyRepayment: 5781.3,
+  },
+];
+
+const payoffResults = [
+  { ...currentCase2Results[0], maxBorrowing: 960000, dtiLimit: 960000 },
+  { ...currentCase2Results[1], maxBorrowing: 1007000 },
+  { ...currentCase2Results[2], maxBorrowing: 960000, dtiLimit: 960000 },
+];
+
 describe('ChatService', () => {
   const calculator = {
     calculate: jest.fn(),
@@ -132,5 +180,118 @@ describe('ChatService', () => {
     expect(calculator.calculate).not.toHaveBeenCalled();
     expect(response.toolResults).toEqual([]);
     expect(response.reply).toMatch(/loan term/i);
+  });
+
+  it('recalculates a payoff what-if when the model keeps the current loan amounts', async () => {
+    calculator.calculate.mockImplementation(async (next: typeof case2Inputs) => ({
+      results:
+        next.monthlyLoanRepayments === 0 && next.loanBalances === 0
+          ? payoffResults
+          : currentCase2Results,
+    }));
+    llm.complete
+      .mockResolvedValueOnce({
+        content: null,
+        toolCalls: [
+          {
+            id: 'call_1',
+            name: 'calculate_borrowing_power',
+            arguments: '{}',
+          },
+        ],
+        usage: { promptTokens: 10, completionTokens: 4, totalTokens: 14 },
+      })
+      .mockResolvedValueOnce({
+        content:
+          'After the car loan is removed: Lender A: $935,000 (DTI). Lender B: $926,000 (SERVICING). Lender C: $935,000 (DTI).',
+        toolCalls: [],
+        usage: { promptTokens: 20, completionTokens: 8, totalTokens: 28 },
+      })
+      .mockResolvedValueOnce({
+        content:
+          'After the car loan is removed: Lender A: $935,000 (DTI). Lender B: $926,000 (SERVICING). Lender C: $935,000 (DTI).',
+        toolCalls: [],
+        usage: { promptTokens: 24, completionTokens: 8, totalTokens: 32 },
+      });
+
+    const response = await service.chat({
+      inputs: case2Inputs,
+      messages: [
+        {
+          role: 'user',
+          content:
+            'What if they paid off the car loan? The repayment is $650 a month and the balance is $25,000.',
+        },
+      ],
+    });
+
+    expect(calculator.calculate).toHaveBeenCalledWith({
+      ...case2Inputs,
+      monthlyLoanRepayments: 0,
+      loanBalances: 0,
+    });
+    expect(response.toolResults.at(-1)?.inputs.monthlyLoanRepayments).toBe(0);
+    expect(response.toolResults.at(-1)?.inputs.loanBalances).toBe(0);
+    expect(response.reply).toContain('$960,000');
+    expect(response.reply).toContain('$1,007,000');
+  });
+
+  it('corrects a card what-if that describes an increase as a decrease', async () => {
+    const currentResults = [
+      {
+        lender: 'Lender A',
+        expensesUsed: 2500,
+        surplus: 4700,
+        servicingLimit: 580000,
+        dtiLimit: 780000,
+        maxBorrowing: 579000,
+        limitApplied: 'SERVICING' as const,
+        monthlyRepayment: 3504.97,
+      },
+    ];
+    const droppedResults = [
+      { ...currentResults[0], maxBorrowing: 597000, servicingLimit: 598000 },
+    ];
+    calculator.calculate.mockImplementation(async (next: typeof inputs) => ({
+      results: next.creditCardLimits === 5000 ? droppedResults : currentResults,
+    }));
+    llm.complete
+      .mockResolvedValueOnce({
+        content: null,
+        toolCalls: [
+          {
+            id: 'call_1',
+            name: 'calculate_borrowing_power',
+            arguments: '{"creditCardLimits":5000}',
+          },
+        ],
+        usage: { promptTokens: 10, completionTokens: 4, totalTokens: 14 },
+      })
+      .mockResolvedValueOnce({
+        content:
+          'The credit card limit reduction lowers the borrowing power. Lender A: $597,000 (SERVICING).',
+        toolCalls: [],
+        usage: { promptTokens: 20, completionTokens: 8, totalTokens: 28 },
+      })
+      .mockResolvedValueOnce({
+        content:
+          'The credit card limit reduction lowers the borrowing power. Lender A: $597,000 (SERVICING).',
+        toolCalls: [],
+        usage: { promptTokens: 24, completionTokens: 8, totalTokens: 32 },
+      });
+
+    const response = await service.chat({
+      inputs,
+      messages: [
+        {
+          role: 'user',
+          content:
+            'How much would the limit change if the credit card limit dropped to $5,000?',
+        },
+      ],
+    });
+
+    expect(response.reply).toMatch(/up \$18,000/);
+    expect(response.reply).toContain('$597,000');
   });
 });

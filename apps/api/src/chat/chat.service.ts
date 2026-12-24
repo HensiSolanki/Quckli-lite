@@ -63,6 +63,14 @@ export class ChatService {
     let completionTokens = 0;
     let totalTokens = 0;
     let toolRounds = 0;
+    let retriedMissingTool = false;
+    let retriedRanking = false;
+    let retriedLimitMixup = false;
+    let retriedCardWhatIf = false;
+    let retriedPayoffWhatIf = false;
+    let retriedChangeDirection = false;
+    let usedCalculatorFallback = false;
+    const question = last.content;
 
     const messages: ChatCompletionMessageParam[] = [
       { role: 'system', content: SYSTEM_PROMPT },
@@ -94,6 +102,155 @@ export class ChatService {
           const reply =
             completion.content?.trim() ||
             'I could not produce an answer. Ask about this calculator scenario.';
+          if (
+            toolsUsed.length === 0 &&
+            !retriedMissingTool &&
+            (looksLikeBorrowingFigures(reply) || questionNeedsCalculator(question))
+          ) {
+            retriedMissingTool = true;
+            messages.push({
+              role: 'system',
+              content:
+                'Call calculate_borrowing_power before quoting any borrowing figure. Then answer using only those results.',
+            });
+            continue;
+          }
+
+          if (
+            toolsUsed.length === 0 &&
+            retriedMissingTool &&
+            !usedCalculatorFallback &&
+            questionNeedsCalculator(question)
+          ) {
+            usedCalculatorFallback = true;
+            const fallback = await this.calculatorFallback(question, body.inputs);
+            toolResults.push(fallback.result);
+            toolsUsed.push(CALCULATE_TOOL_NAME);
+            messages.push({
+              role: 'system',
+              content: `The calculator has already returned these results. Use only these figures. If the question needs a different what-if, call calculate_borrowing_power with the changed inputs.\n${JSON.stringify(fallback.body)}`,
+            });
+            continue;
+          }
+
+          const rankingFix = rankingCorrection(question, reply, toolResults);
+          if (rankingFix && !retriedRanking) {
+            retriedRanking = true;
+            messages.push({ role: 'assistant', content: reply });
+            messages.push({
+              role: 'system',
+              content: rankingFix.instruction,
+            });
+            continue;
+          }
+
+          if (confusesLimits(reply) && !retriedLimitMixup) {
+            retriedLimitMixup = true;
+            messages.push({ role: 'assistant', content: reply });
+            messages.push({
+              role: 'system',
+              content:
+                'That explanation mixed up the limits. A DTI limit is gross annual income times max DTI, minus existing loan balances. A servicing limit comes from monthly surplus. Restate the answer using only the calculator results and those definitions.',
+            });
+            continue;
+          }
+
+          const cardLimit = requestedCardLimit(question);
+          const latest = toolResults[toolResults.length - 1];
+          if (
+            cardLimit !== null &&
+            latest &&
+            latest.inputs.creditCardLimits !== cardLimit
+          ) {
+            if (!retriedCardWhatIf) {
+              retriedCardWhatIf = true;
+              messages.push({ role: 'assistant', content: reply });
+              messages.push({
+                role: 'system',
+                content: `The question asks for credit card limits of ${cardLimit}. Call calculate_borrowing_power with creditCardLimits set to ${cardLimit}, then answer using those results.`,
+              });
+              continue;
+            }
+
+            return this.whatIfFallback({
+              question,
+              current: body.inputs,
+              toolResults,
+              toolsUsed,
+              started,
+              promptTokens,
+              completionTokens,
+              totalTokens,
+              label: `Updated calculator results with credit card limits of $${cardLimit.toLocaleString('en-AU')}`,
+            });
+          }
+
+          const payoff = requestedPayoff(question, body.inputs);
+          if (
+            payoff &&
+            latest &&
+            (latest.inputs.monthlyLoanRepayments !==
+              payoff.monthlyLoanRepayments ||
+              latest.inputs.loanBalances !== payoff.loanBalances)
+          ) {
+            if (!retriedPayoffWhatIf) {
+              retriedPayoffWhatIf = true;
+              messages.push({ role: 'assistant', content: reply });
+              messages.push({
+                role: 'system',
+                content: `The question pays off a loan. Call calculate_borrowing_power with monthlyLoanRepayments set to ${payoff.monthlyLoanRepayments} and loanBalances set to ${payoff.loanBalances}, then answer using those results. Do not quote the current scenario figures as the what-if result.`,
+              });
+              continue;
+            }
+
+            return this.whatIfFallback({
+              question,
+              current: body.inputs,
+              toolResults,
+              toolsUsed,
+              started,
+              promptTokens,
+              completionTokens,
+              totalTokens,
+              label:
+                'Updated calculator results after paying off the loan',
+            });
+          }
+
+          if (latest && (cardLimit !== null || payoff)) {
+            const baseline = await this.baselineResults(body.inputs, toolResults);
+            if (
+              misstatesChange(reply, baseline, latest.results) ||
+              omitsUpdatedFigures(reply, baseline, latest.results)
+            ) {
+              if (!retriedChangeDirection) {
+                retriedChangeDirection = true;
+                messages.push({ role: 'assistant', content: reply });
+                messages.push({
+                  role: 'system',
+                  content:
+                    'That answer did not describe the what-if correctly. Quote each lender’s latest maximum borrowing and limit, and say whether it went up, down, or stayed the same compared with the current scenario. Use only the latest calculator results.',
+                });
+                continue;
+              }
+
+              return this.whatIfFallback({
+                question,
+                current: body.inputs,
+                toolResults,
+                toolsUsed,
+                started,
+                promptTokens,
+                completionTokens,
+                totalTokens,
+                label: cardLimit !== null
+                  ? `Updated calculator results with credit card limits of $${cardLimit.toLocaleString('en-AU')}`
+                  : 'Updated calculator results after paying off the loan',
+              });
+            }
+          }
+
+          const finalReply = rankingFix ? rankingFix.fallback : reply;
           this.logChat({
             tools: toolsUsed,
             latencyMs: Date.now() - started,
@@ -102,7 +259,7 @@ export class ChatService {
             totalTokens,
             outcome: 'ok',
           });
-          return { reply, toolResults };
+          return { reply: finalReply, toolResults };
         }
 
         if (toolRounds >= MAX_TOOL_ROUNDS) {
@@ -218,6 +375,70 @@ export class ChatService {
     };
   }
 
+  private async baselineResults(
+    current: ClientInput,
+    toolResults: ChatToolResult[],
+  ): Promise<LenderResult[]> {
+    const existing = toolResults.find((row) => sameInputs(row.inputs, current));
+    if (existing) return existing.results;
+    const calculated = await this.calculator.calculate(current);
+    return calculated.results;
+  }
+
+  private async whatIfFallback(input: {
+    question: string;
+    current: ClientInput;
+    toolResults: ChatToolResult[];
+    toolsUsed: string[];
+    started: number;
+    promptTokens: number;
+    completionTokens: number;
+    totalTokens: number;
+    label: string;
+  }): Promise<ChatResponse> {
+    const baseline = await this.baselineResults(input.current, input.toolResults);
+    const fallback = await this.calculatorFallback(input.question, input.current);
+    input.toolResults.push(fallback.result);
+    this.logChat({
+      tools: input.toolsUsed,
+      latencyMs: Date.now() - input.started,
+      promptTokens: input.promptTokens,
+      completionTokens: input.completionTokens,
+      totalTokens: input.totalTokens,
+      outcome: 'ok',
+    });
+    return {
+      reply: `${input.label}:\n${changeSummary(baseline, fallback.result.results)}`,
+      toolResults: input.toolResults,
+    };
+  }
+
+  private async calculatorFallback(
+    question: string,
+    current: ClientInput,
+  ): Promise<{ result: ChatToolResult; body: unknown }> {
+    const overrides = inferOverrides(question, current);
+    const merged = mergeInputs(current, overrides);
+    const calculated = await this.calculator.calculate(merged);
+    const result: ChatToolResult = {
+      name: CALCULATE_TOOL_NAME,
+      inputs: merged,
+      results: calculated.results,
+    };
+    return {
+      result,
+      body: {
+        inputs: merged,
+        results: calculated.results.map((row) => ({
+          lender: row.lender,
+          maxBorrowing: row.maxBorrowing,
+          limitApplied: row.limitApplied,
+          monthlyRepayment: row.monthlyRepayment,
+        })),
+      },
+    };
+  }
+
   private logChat(entry: {
     tools: string[];
     latencyMs: number;
@@ -237,4 +458,209 @@ export class ChatService {
       outcome: entry.outcome,
     });
   }
+}
+
+function looksLikeBorrowingFigures(text: string): boolean {
+  return /\$\s?\d|\b\d{1,3}(?:,\d{3})+\b|\b\d{4,}\b/.test(text);
+}
+
+function requestedCardLimit(question: string): number | null {
+  if (!/credit card/i.test(question)) return null;
+  const match = question.match(/\$\s*([\d,]+(?:\.\d{1,2})?)/);
+  if (!match) return null;
+  const amount = Number(match[1].replace(/,/g, ''));
+  if (!Number.isFinite(amount) || amount < 0) return null;
+  return amount;
+}
+
+function inferOverrides(
+  question: string,
+  current: ClientInput,
+): Partial<ClientInput> {
+  const amount = requestedCardLimit(question);
+  const payoff = requestedPayoff(question, current);
+  return {
+    ...(amount === null ? {} : { creditCardLimits: amount }),
+    ...(payoff ?? {}),
+  };
+}
+
+function parseMoney(raw: string): number | null {
+  const amount = Number(raw.replace(/,/g, ''));
+  return Number.isFinite(amount) && amount >= 0 ? amount : null;
+}
+
+function requestedPayoff(
+  question: string,
+  current: ClientInput,
+): Pick<ClientInput, 'monthlyLoanRepayments' | 'loanBalances'> | null {
+  if (!/(paid off|pay off|payoff)/i.test(question)) return null;
+
+  const repaymentMatch =
+    question.match(
+      /repay(?:ment)?s?[^\d$]{0,40}\$\s*([\d,]+(?:\.\d{1,2})?)/i,
+    ) ?? question.match(/\$\s*([\d,]+(?:\.\d{1,2})?)\s*(?:a|per)\s*month/i);
+  const balanceMatch = question.match(
+    /balance[^\d$]{0,40}\$\s*([\d,]+(?:\.\d{1,2})?)/i,
+  );
+  if (!repaymentMatch || !balanceMatch) return null;
+
+  const repayment = parseMoney(repaymentMatch[1]);
+  const balance = parseMoney(balanceMatch[1]);
+  if (repayment === null || balance === null) return null;
+
+  return {
+    monthlyLoanRepayments: Math.max(
+      0,
+      Math.round((current.monthlyLoanRepayments - repayment) * 100) / 100,
+    ),
+    loanBalances: Math.max(
+      0,
+      Math.round((current.loanBalances - balance) * 100) / 100,
+    ),
+  };
+}
+
+function sameInputs(left: ClientInput, right: ClientInput): boolean {
+  return (
+    left.applicantType === right.applicantType &&
+    left.dependants === right.dependants &&
+    left.netMonthlyIncome === right.netMonthlyIncome &&
+    left.grossAnnualIncome === right.grossAnnualIncome &&
+    left.monthlyRentalIncome === right.monthlyRentalIncome &&
+    left.declaredMonthlyExpenses === right.declaredMonthlyExpenses &&
+    left.monthlyLoanRepayments === right.monthlyLoanRepayments &&
+    left.loanBalances === right.loanBalances &&
+    left.creditCardLimits === right.creditCardLimits &&
+    left.loanTermYears === right.loanTermYears
+  );
+}
+
+function changeSummary(
+  before: LenderResult[],
+  after: LenderResult[],
+): string {
+  return after
+    .map((row, index) => {
+      const previous = before[index]?.maxBorrowing ?? 0;
+      const delta = row.maxBorrowing - previous;
+      const change =
+        delta === 0
+          ? 'unchanged'
+          : `${delta > 0 ? 'up' : 'down'} $${Math.abs(delta).toLocaleString('en-AU')}`;
+      return `${row.lender}: $${row.maxBorrowing.toLocaleString('en-AU')} (${row.limitApplied}), ${change} from $${previous.toLocaleString('en-AU')}`;
+    })
+    .join('\n');
+}
+
+function replyIncludesAmount(reply: string, amount: number): boolean {
+  const formatted = amount.toLocaleString('en-AU');
+  const compact = reply.replace(/,/g, '');
+  return reply.includes(formatted) || compact.includes(String(amount));
+}
+
+function omitsUpdatedFigures(
+  reply: string,
+  before: LenderResult[],
+  after: LenderResult[],
+): boolean {
+  const changed = after
+    .map((row, index) => ({
+      previous: before[index]?.maxBorrowing ?? 0,
+      next: row.maxBorrowing,
+    }))
+    .filter((row) => row.previous !== row.next);
+  if (changed.length === 0) return false;
+
+  const quotedStale = changed.some(
+    (row) =>
+      replyIncludesAmount(reply, row.previous) &&
+      !replyIncludesAmount(reply, row.next),
+  );
+  const quotedUpdated = changed.some((row) =>
+    replyIncludesAmount(reply, row.next),
+  );
+  return quotedStale || !quotedUpdated;
+}
+
+function misstatesChange(
+  reply: string,
+  before: LenderResult[],
+  after: LenderResult[],
+): boolean {
+  const increased = after.some(
+    (row, index) => row.maxBorrowing > (before[index]?.maxBorrowing ?? 0),
+  );
+  const decreased = after.some(
+    (row, index) => row.maxBorrowing < (before[index]?.maxBorrowing ?? 0),
+  );
+  const saysLower =
+    /(lowers|decreases|reduces)\s+(the\s+)?(borrowing|limit|borrowing power)/i.test(
+      reply,
+    ) || /borrowing power.{0,40}(lower|decreas|reduc)/i.test(reply);
+  const saysRaise =
+    /(increases|raises)\s+(the\s+)?(borrowing|limit|borrowing power)/i.test(
+      reply,
+    ) || /borrowing power.{0,40}(increas|rais)/i.test(reply);
+  return (saysLower && increased && !decreased) || (saysRaise && decreased && !increased);
+}
+
+function confusesLimits(text: string): boolean {
+  return (
+    /servicing[^\n.]{0,80}(gross annual|max dti|\bdti\b)/i.test(text) ||
+    /\bdti\b[^\n.]{0,80}(surplus|servicing)/i.test(text)
+  );
+}
+
+function questionNeedsCalculator(question: string): boolean {
+  return /(borrow|lend|limit|dti|servicing|what if|highest|repay|card|loan)/i.test(
+    question,
+  );
+}
+
+function assumedHigherLender(question: string): string | null {
+  const match = question.match(/lender\s*([abc])/i);
+  if (!match) return null;
+  if (!/(more|highest|higher|most)/i.test(question)) return null;
+  return `Lender ${match[1].toUpperCase()}`;
+}
+
+function highestLenders(results: LenderResult[]): string[] {
+  if (results.length === 0 || results.every((row) => row.maxBorrowing === 0)) {
+    return [];
+  }
+  const highest = Math.max(...results.map((row) => row.maxBorrowing));
+  return results
+    .filter((row) => row.maxBorrowing === highest)
+    .map((row) => row.lender);
+}
+
+function rankingCorrection(
+  question: string,
+  reply: string,
+  toolResults: ChatToolResult[],
+): { instruction: string; fallback: string } | null {
+  const assumed = assumedHigherLender(question);
+  const latest = toolResults[toolResults.length - 1];
+  if (!assumed || !latest) return null;
+
+  const highest = highestLenders(latest.results);
+  if (highest.length === 0 || highest.includes(assumed)) return null;
+  if (highest.some((name) => reply.toLowerCase().includes(name.toLowerCase()))) {
+    return null;
+  }
+
+  const ranking = latest.results
+    .map(
+      (row) =>
+        `${row.lender}: $${row.maxBorrowing.toLocaleString('en-AU')} (${row.limitApplied})`,
+    )
+    .join('\n');
+  const highestText = highest.join(' and ');
+  return {
+    instruction: `The latest calculator results show ${highestText} highest. The question assumed ${assumed} was highest. Correct that assumption in the first sentence, name ${highestText}, and use only the calculator results.`,
+    fallback: `${assumed} is not the highest for this scenario. ${highestText} ${
+      highest.length === 1 ? 'offers' : 'offer'
+    } the highest borrowing amount.\n${ranking}`,
+  };
 }

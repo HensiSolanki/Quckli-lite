@@ -140,7 +140,8 @@ async function requestJson(
     }
     if (response.status === 429) {
       throw new ApiError(
-        messages[0] ?? 'Too many assistant requests. Wait a minute and try again.',
+        messages[0] ??
+          'The assistant is rate limited. Try again later. The calculator still works.',
         429,
         messages,
       );

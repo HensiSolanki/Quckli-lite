@@ -15,15 +15,34 @@ interface ChatTurn extends ChatMessage {
   toolResults?: ChatToolResult[];
 }
 
+function plainReply(text: string): string {
+  return text
+    .replace(/\*\*([^*]+)\*\*/g, '$1')
+    .replace(/__([^_]+)__/g, '$1')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/^\|?[\s:-]+\|[\s|:-]*$/gm, '')
+    .replace(/\|/g, ' ')
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
 interface ChatPanelProps {
   inputs: ClientInput | null;
   results: LenderResult[] | null;
   enabled: boolean;
+  stale?: boolean;
   disabled?: boolean;
 }
 
-export function ChatPanel({ inputs, results, enabled, disabled }: ChatPanelProps) {
-  const suggestions = chatSuggestions(results);
+export function ChatPanel({
+  inputs,
+  results,
+  enabled,
+  stale = false,
+  disabled,
+}: ChatPanelProps) {
+  const suggestions = chatSuggestions(results, inputs);
   const [draft, setDraft] = useState('');
   const [turns, setTurns] = useState<ChatTurn[]>([]);
   const [pending, setPending] = useState(false);
@@ -33,7 +52,7 @@ export function ChatPanel({ inputs, results, enabled, disabled }: ChatPanelProps
 
   async function ask(question: string) {
     const content = question.trim();
-    if (!content || !inputs || !enabled || busy) return;
+    if (!content || !inputs || !enabled || stale || busy) return;
 
     const history: ChatMessage[] = [
       ...turns.map((turn) => ({ role: turn.role, content: turn.content })),
@@ -90,6 +109,13 @@ export function ChatPanel({ inputs, results, enabled, disabled }: ChatPanelProps
             Calculate a scenario, then ask about the results in plain English.
           </p>
         </div>
+      ) : stale ? (
+        <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-8 text-center">
+          <p className="font-medium text-amber-950">Results are out of date</p>
+          <p className="mt-2 text-sm text-amber-900">
+            Compare lenders again to ask about the updated details.
+          </p>
+        </div>
       ) : (
         <>
           <div className="mt-4 flex flex-1 flex-col gap-3 overflow-y-auto">
@@ -118,7 +144,7 @@ export function ChatPanel({ inputs, results, enabled, disabled }: ChatPanelProps
                       : 'mr-6 bg-slate-50 text-slate-800',
                   ].join(' ')}
                 >
-                  <p className="whitespace-pre-wrap">{turn.content}</p>
+                  <p className="whitespace-pre-wrap">{plainReply(turn.content)}</p>
                   {turn.toolResults && turn.toolResults.length > 0 ? (
                     <div className="mt-3 grid gap-2">
                       {turn.toolResults.map((tool, toolIndex) => (
@@ -128,6 +154,11 @@ export function ChatPanel({ inputs, results, enabled, disabled }: ChatPanelProps
                         >
                           <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
                             Calculator results
+                          </p>
+                          <p className="mt-1 text-xs text-slate-600">
+                            Cards {formatAud(tool.inputs.creditCardLimits)} · loan
+                            repayments {formatAud(tool.inputs.monthlyLoanRepayments)} ·
+                            balances {formatAud(tool.inputs.loanBalances)}
                           </p>
                           <ul className="mt-2 grid gap-1">
                             {tool.results.map((row) => (

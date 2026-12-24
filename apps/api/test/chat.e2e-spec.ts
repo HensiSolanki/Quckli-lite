@@ -124,7 +124,7 @@ describe('Chat (e2e)', () => {
         usage: { promptTokens: 11, completionTokens: 5, totalTokens: 16 },
       })
       .mockResolvedValueOnce({
-        content: 'Lender A: updated borrowing (SERVICING).',
+        content: 'Lender A: $597,000 (SERVICING).',
         toolCalls: [],
         usage: { promptTokens: 18, completionTokens: 9, totalTokens: 27 },
       });

@@ -25,7 +25,7 @@ const chatRateTtlMs = Number(process.env.CHAT_RATE_TTL_MS ?? 60_000);
         },
       ],
       errorMessage:
-        'Too many assistant requests. Wait a minute and try again.',
+        'The assistant is rate limited. Try again later. The calculator still works.',
     }),
   ],
   controllers: [ChatController],

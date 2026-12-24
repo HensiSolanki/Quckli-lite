@@ -138,6 +138,27 @@ export function formsEqual(left: FormValues, right: FormValues): boolean {
   return FORM_FIELDS.every((field) => left[field].trim() === right[field].trim());
 }
 
+/** Compare the form with the last calculated inputs, ignoring string formatting. */
+export function formMatchesInputs(
+  values: FormValues,
+  inputs: ClientInput,
+): boolean {
+  if (Object.keys(validateForm(values)).length > 0) return false;
+  const current = toClientInput(values);
+  return (
+    current.applicantType === inputs.applicantType &&
+    current.dependants === inputs.dependants &&
+    current.netMonthlyIncome === inputs.netMonthlyIncome &&
+    current.grossAnnualIncome === inputs.grossAnnualIncome &&
+    current.monthlyRentalIncome === inputs.monthlyRentalIncome &&
+    current.declaredMonthlyExpenses === inputs.declaredMonthlyExpenses &&
+    current.monthlyLoanRepayments === inputs.monthlyLoanRepayments &&
+    current.loanBalances === inputs.loanBalances &&
+    current.creditCardLimits === inputs.creditCardLimits &&
+    current.loanTermYears === inputs.loanTermYears
+  );
+}
+
 export function validateScenarioName(name: string): string | undefined {
   const trimmed = name.trim();
   if (!trimmed) return 'Enter a scenario name.';

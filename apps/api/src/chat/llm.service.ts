@@ -1,5 +1,6 @@
 import {
   GatewayTimeoutException,
+  HttpException,
   Injectable,
   Logger,
   ServiceUnavailableException,
@@ -8,6 +9,7 @@ import OpenAI, {
   APIConnectionTimeoutError,
   APIUserAbortError,
   AuthenticationError,
+  RateLimitError,
 } from 'openai';
 import type {
   ChatCompletionCreateParamsNonStreaming,
@@ -85,12 +87,14 @@ export class LlmService {
         tools: input.tools,
         tool_choice: 'auto',
         include_reasoning: false,
-        reasoning_effort: 'medium',
+        reasoning_effort: 'low',
         max_completion_tokens: 2048,
       };
-      const completion = await client.chat.completions.create(params, {
-        timeout: input.timeoutMs,
-      });
+      const completion = await this.createCompletion(
+        client,
+        params,
+        input.timeoutMs,
+      );
 
       const choice = completion.choices[0]?.message;
       const toolCalls: LlmToolCall[] = [];
@@ -116,10 +120,10 @@ export class LlmService {
       this.logger.warn({
         message: 'LLM request failed',
         errorName: error instanceof Error ? error.name : 'unknown',
-        status:
-          error && typeof error === 'object' && 'status' in error
-            ? (error as { status?: number }).status
-            : undefined,
+        status: llmStatus(error),
+        code: llmCode(error),
+        errorMessage:
+          error instanceof Error ? error.message.slice(0, 240) : undefined,
       });
 
       if (
@@ -135,11 +139,56 @@ export class LlmService {
           'The assistant is not configured. The calculator still works.',
         );
       }
+      if (error instanceof RateLimitError) {
+        throw new HttpException(
+          'The assistant is rate limited. Try again later. The calculator still works.',
+          429,
+        );
+      }
       throw new ServiceUnavailableException(
         'The assistant is unavailable right now. The calculator still works.',
       );
     }
   }
+
+  private async createCompletion(
+    client: OpenAI,
+    params: GroqChatParams,
+    timeoutMs: number,
+  ) {
+    try {
+      return await client.chat.completions.create(params, { timeout: timeoutMs });
+    } catch (error) {
+      if (!isRetryableLlmError(error)) {
+        throw error;
+      }
+      const waitMs = error instanceof RateLimitError ? 6_500 : 400;
+      if (timeoutMs < waitMs + 1_000) {
+        throw error;
+      }
+      await new Promise((resolve) => setTimeout(resolve, waitMs));
+      return client.chat.completions.create(params, {
+        timeout: Math.max(1_000, timeoutMs - waitMs),
+      });
+    }
+  }
+}
+
+function llmStatus(error: unknown): number | undefined {
+  if (!error || typeof error !== 'object' || !('status' in error)) return undefined;
+  const status = (error as { status?: unknown }).status;
+  return typeof status === 'number' ? status : undefined;
+}
+
+function llmCode(error: unknown): string | undefined {
+  if (!error || typeof error !== 'object' || !('code' in error)) return undefined;
+  const code = (error as { code?: unknown }).code;
+  return typeof code === 'string' && code ? code : undefined;
+}
+
+function isRetryableLlmError(error: unknown): boolean {
+  if (error instanceof RateLimitError) return true;
+  return llmStatus(error) === 400;
 }
 
 function textFromContent(content: unknown): string | null {
